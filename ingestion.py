@@ -1,4 +1,5 @@
 import re
+import os
 from typing import List, Dict, Any
 from langchain_community.document_loaders import PyMuPDFLoader
 from langchain_text_splitters import RecursiveCharacterTextSplitter
@@ -7,7 +8,9 @@ from langchain_ollama import OllamaEmbeddings
 from langchain_community.vectorstores import Chroma
 
 # --- CONFIGURATION ---
-PDF_PATH = "ISLP.pdf" # Replace with your actual file path
+DATA_DIR = "data"
+PDF_FILENAME = "ISLP.pdf"
+PDF_PATH = os.path.join(DATA_DIR, PDF_FILENAME)
 DB_PATH = "./chroma_db"
 COLLECTION_NAME = "islp_rag"
 
@@ -73,6 +76,13 @@ def enrich_metadata(doc: Document) -> Document:
     return doc
 
 def run_ingestion():
+    # Check if PDF file exists
+    if not os.path.exists(PDF_PATH):
+        print(f"❌ Error: PDF file not found at {PDF_PATH}")
+        print(f"   Please ensure '{PDF_FILENAME}' is placed in the '{DATA_DIR}/' directory.")
+        print(f"   Expected location: {os.path.abspath(PDF_PATH)}")
+        return
+    
     print(f"Loading {PDF_PATH}...")
     # 1. Layout-Aware Parsing [cite: 31]
     # PyMuPDF reads the file page-by-page, preserving page numbers automatically.

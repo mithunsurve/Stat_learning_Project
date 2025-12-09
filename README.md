@@ -16,7 +16,7 @@ A Retrieval-Augmented Generation (RAG) application for querying "An Introduction
 2. **Ollama** installed and running with the `llama3.2` model
    - Install Ollama from [https://ollama.ai](https://ollama.ai)
    - Pull the model: `ollama pull llama3.2`
-3. **ISLP.pdf** file in the project root directory
+3. **ISLP.pdf** file placed in the `data/` directory
 
 ## Installation
 
@@ -43,6 +43,15 @@ A Retrieval-Augmented Generation (RAG) application for querying "An Introduction
    ```
 
 ## Setup
+
+### Step 0: Place the PDF File
+
+Place the `ISLP.pdf` file in the `data/` directory:
+```bash
+# Create the data directory if it doesn't exist (already created)
+# Then copy your PDF file:
+cp /path/to/your/ISLP.pdf data/ISLP.pdf
+```
 
 ### Step 1: Ingest the PDF
 
@@ -126,7 +135,8 @@ This runs a set of test queries and reports:
 ├── ingestion.py       # PDF processing and database creation
 ├── evaluation.py      # System evaluation script
 ├── requirements.txt   # Python dependencies
-├── ISLP.pdf          # Source PDF (not tracked in git)
+├── data/              # Data directory
+│   └── ISLP.pdf      # Source PDF (place your PDF here)
 ├── chroma_db/        # Vector database (created after ingestion)
 └── README.md         # This file
 ```
@@ -136,7 +146,8 @@ This runs a set of test queries and reports:
 Key settings can be modified in the respective files:
 
 - **`ingestion.py`**: 
-  - `PDF_PATH`: Path to the PDF file
+  - `DATA_DIR`: Directory containing the PDF (default: "data")
+  - `PDF_FILENAME`: Name of the PDF file (default: "ISLP.pdf")
   - `DB_PATH`: Database storage location
   - `chunk_size`: Text chunk size (default: 512)
 
@@ -154,6 +165,11 @@ Key settings can be modified in the respective files:
 - Ensure Ollama is running: `ollama serve`
 - Verify the model is available: `ollama list`
 - Check if the model name matches in the code (should be "llama3.2")
+
+### PDF File Not Found
+- Ensure `ISLP.pdf` is placed in the `data/` directory
+- Check that the filename is exactly `ISLP.pdf` (case-sensitive)
+- The ingestion script will show an error message with the expected path if the file is missing
 
 ### Database Not Found
 - Run `ingestion.py` first to create the database
