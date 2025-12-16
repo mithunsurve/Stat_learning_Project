@@ -5,100 +5,85 @@ from langchain_ollama import ChatOllama
 from langchain_core.runnables import RunnablePassthrough
 from langchain_core.output_parsers import StrOutputParser
 
-# --- PAGE CONFIG ---
+# Page configuration
 st.set_page_config(
     page_title="ISLP RAG Assistant",
     page_icon="📘",
-    layout="wide"
+    layout="centered"
 )
 
-# --- SIDEBAR & SESSION STATE ---
-with st.sidebar:
-    st.image("https://www.statlearning.com/images/islp_cover.png", width=150) # Placeholder for book cover
-    st.title("ISLP Assistant")
-    st.markdown("---")
-    st.markdown("**System Status:**")
-    st.success("✅ Database Loaded")
-    st.success("✅ Llama 3.2 Active")
-    st.markdown("---")
-    st.markdown("### 🔍 Research Configuration")
-    k_val = st.slider("Retrieval Depth (k)", min_value=1, max_value=10, value=5)
-    
+# Initialize session state
 if "messages" not in st.session_state:
     st.session_state.messages = []
 
-# --- CACHED RESOURCES (Speed Optimization) ---
+# Load retriever (cached for performance)
 @st.cache_resource
-def get_engine():
-    """Load the retriever only once to prevent reloading heavy models."""
+def load_retriever():
     return setup_retriever()
 
-retriever = get_engine()
+retriever = load_retriever()
 
-# --- MAIN CHAT LOGIC ---
-st.title("📘 Introduction to Statistical Learning (Python)")
-st.caption("Ask questions about concepts, labs, or math formulas. Answers are grounded STRICTLY in the text.")
+# Main UI
+st.title("📘 ISLP RAG Assistant")
+st.markdown("Ask questions about the Introduction to Statistical Learning with Python book")
 
-# 1. Display Chat History
+# Display chat history
 for message in st.session_state.messages:
     with st.chat_message(message["role"]):
         st.markdown(message["content"])
 
-# 2. Handle User Input
-if prompt := st.chat_input("Ex: Show me the code for Linear Regression..."):
-    # Add user message to history
+# Chat input
+if prompt := st.chat_input("Ask a question about ISLP..."):
+    # Add user message
     st.session_state.messages.append({"role": "user", "content": prompt})
     with st.chat_message("user"):
         st.markdown(prompt)
 
-    # 3. Generate Response
+    # Generate response
     with st.chat_message("assistant"):
-        message_placeholder = st.empty()
-        full_response = ""
-        
-        # Retrieve Context
-        # We perform retrieval here to show the "Thinking" process
-        with st.status("Searching ISLP Corpus...", expanded=False) as status:
+        with st.spinner("Searching and generating answer..."):
+            # Retrieve relevant documents
             docs = retriever.invoke(prompt)
-            # Display the source metadata in the status expander
-            for i, doc in enumerate(docs):
-                source_str = f"**Source {i+1}:** Ch.{doc.metadata.get('chapter', '?')} Sec.{doc.metadata.get('section', '?')} (Page {doc.metadata.get('page', '?')})"
-                st.write(source_str)
-                with st.expander(f"View Snippet {i+1}"):
-                    st.caption(doc.page_content)
-            status.update(label="Found relevant sections!", state="complete", expanded=False)
+            
+            # Setup LLM and prompt
+            llm = ChatOllama(model="llama3.2", temperature=0)
 
-        # Generate Answer
-        llm = ChatOllama(model="llama3.2", temperature=0)
-        
-        template = """
-        You are an expert tutor for the book 'ISLP'.
-        Answer the question using ONLY the provided context.
-        If the context contains Python code, format it as a code block.
-        Always cite the Chapter and Section at the end.
+            template = """You are a helpful assistant for the ISLP book.
+            Answer the question using ONLY the provided context.
+            If the answer is not in the context, say so.
+            Always cite the Chapter and Section when possible.
+            When you write any mathematical formula, express it in LaTeX
+            and enclose it in $...$ for inline math or $$...$$ for display math.
+            For example, write the residual sum of squares as
+            $RSS = \\sum_{{i=1}}^n (y_i - \\hat{{y}}_i)^2$.
 
-        CONTEXT:
-        {context}
+            CONTEXT:
+            {context}
 
-        QUESTION:
-        {question}
-        """
-        
-        prompt_template = ChatPromptTemplate.from_template(template)
-        chain = (
-            {"context": lambda x: format_docs(docs), "question": RunnablePassthrough()}
-            | prompt_template
-            | llm
-            | StrOutputParser()
-        )
+            QUESTION:
+            {question}
 
-        # Stream the response
-        response_stream = chain.stream(prompt)
-        for chunk in response_stream:
-            full_response += chunk
-            message_placeholder.markdown(full_response + "▌")
-        
-        message_placeholder.markdown(full_response)
+            ANSWER:"""
+            
+            prompt_template = ChatPromptTemplate.from_template(template)
+            
+            # Create RAG chain
+            chain = (
+                {"context": lambda x: format_docs(docs), "question": RunnablePassthrough()}
+                | prompt_template
+                | llm
+                | StrOutputParser()
+            )
+            
+            # Stream response
+            response_placeholder = st.empty()
+            full_response = ""
+            
+            for chunk in chain.stream(prompt):
+                full_response += chunk
+                response_placeholder.markdown(full_response + "▌")
+            
+            response_placeholder.markdown(full_response)
     
-    # Add assistant message to history
+    # Add assistant response to history
     st.session_state.messages.append({"role": "assistant", "content": full_response})
