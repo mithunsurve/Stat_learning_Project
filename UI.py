@@ -42,34 +42,32 @@ if prompt := st.chat_input("Ask a question about ISLP..."):
     # Generate response
     with st.chat_message("assistant"):
         with st.spinner("Searching and generating answer..."):
-            # Retrieve relevant documents
-            docs = retriever.invoke(prompt)
-            
-            # Setup LLM and prompt
+            # Setup LLM and prompt (matching rag_app.py exactly)
             llm = ChatOllama(model="llama3.2", temperature=0)
 
-            template = """You are a helpful assistant for the ISLP book.
-            Answer the question using ONLY the provided context.
-            If the answer is not in the context, say so.
-            Always cite the Chapter and Section when possible.
-            When you write any mathematical formula, express it in LaTeX
-            and enclose it in $...$ for inline math or $$...$$ for display math.
-            For example, write the residual sum of squares as
-            $RSS = \\sum_{{i=1}}^n (y_i - \\hat{{y}}_i)^2$.
+            template = """You are a research assistant for the book 'An Introduction to Statistical Learning with Python' (ISLP).
+    
+    INSTRUCTIONS:
+    1. Answer the question using ONLY the context provided below.
+    2. Do NOT use outside knowledge. If the answer is not in the context, say "I cannot find this in the ISLP text."
+    3. Cite the Chapter and Section for every claim you make.
+    4. If providing code, ensure it matches the Python labs in the context exactly.
 
-            CONTEXT:
-            {context}
+    CONTEXT:
+    {context}
 
-            QUESTION:
-            {question}
+    QUESTION:
+    {question}
 
-            ANSWER:"""
+    ANSWER:
+    """
             
             prompt_template = ChatPromptTemplate.from_template(template)
             
-            # Create RAG chain
+            # Create RAG chain (matching rag_app.py structure)
+            # The retriever is integrated into the chain, so it's called with each query
             chain = (
-                {"context": lambda x: format_docs(docs), "question": RunnablePassthrough()}
+                {"context": retriever | format_docs, "question": RunnablePassthrough()}
                 | prompt_template
                 | llm
                 | StrOutputParser()
