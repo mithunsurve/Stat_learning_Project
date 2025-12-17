@@ -21,7 +21,10 @@ def preprocess_text(text: str) -> str:
     """
     # 1. Normalize Chapter/Section Headers (Heuristic)
     # Detects patterns like "3.1 Simple Linear Regression" and adds Markdown headers
-    text = re.sub(r'\n(\d+\.\d+\s+[A-Z][a-z]+)', r'\n### \1', text)
+    # More flexible pattern to catch various formats (preserves full title)
+    text = re.sub(r'\n(\d+\.\d+\s+[A-Z][^\n]*)', r'\n### \1', text)
+    # Also catch patterns like "Chapter 3" or just "3."
+    text = re.sub(r'\n(Chapter\s+\d+)(?:\s|:|\.)', r'\n### \1', text, flags=re.IGNORECASE)
     
     # 2. Protect LaTeX Equations
     # Ensure display math has clear boundaries for the splitter
@@ -63,17 +66,84 @@ def enrich_metadata(doc: Document) -> Document:
     else:
         doc.metadata["content_type"] = "prose"
 
-    # 2. Hierarchy Extraction (Simple Regex for Chapter/Section)
-    # Looks for '### 3.1' pattern we added in preprocessing
+    # 2. Hierarchy Extraction (Robust Chapter/Section Detection)
+    # Try multiple patterns to extract chapter information
+    # Validate chapter numbers are reasonable (typically 1-20 for textbooks)
+    MAX_REASONABLE_CHAPTER = 20
+    
+    def is_valid_chapter(chap_num):
+        """Validate chapter number is reasonable"""
+        return 1 <= chap_num <= MAX_REASONABLE_CHAPTER
+    
+    # Pattern 1: Markdown header added in preprocessing (### 3.1)
     match = re.search(r'### (\d+)\.(\d+)', content)
     if match:
-        doc.metadata["chapter"] = int(match.group(1))
-        doc.metadata["section"] = int(match.group(2))
+        chap_num = int(match.group(1))
+        if is_valid_chapter(chap_num):
+            doc.metadata["chapter"] = chap_num
+            doc.metadata["section"] = int(match.group(2))
+    else:
+        # Pattern 2: Direct section number pattern (3.1 Simple Linear Regression)
+        match = re.search(r'(?:^|\n)(\d+)\.(\d+)\s+[A-Z]', content)
+        if match:
+            chap_num = int(match.group(1))
+            if is_valid_chapter(chap_num):
+                doc.metadata["chapter"] = chap_num
+                doc.metadata["section"] = int(match.group(2))
+        else:
+            # Pattern 3: Explicit "Chapter X" pattern (more specific)
+            match = re.search(r'Chapter\s+(\d+)(?:\s|:|\.|$)', content, re.IGNORECASE)
+            if match:
+                chap_num = int(match.group(1))
+                if is_valid_chapter(chap_num):
+                    doc.metadata["chapter"] = chap_num
+            else:
+                # Pattern 4: Chapter number at start of line (less reliable, validate strictly)
+                match = re.search(r'(?:^|\n)(\d+)(?:\.\s+[A-Z][a-z]|:\s+[A-Z])', content)
+                if match:
+                    chap_num = int(match.group(1))
+                    if is_valid_chapter(chap_num):
+                        doc.metadata["chapter"] = chap_num
     
     # 3. Source Attribution
     doc.metadata["source"] = "ISLP_Book"
     
     return doc
+
+def propagate_chapter_metadata(chunks: List[Document]) -> List[Document]:
+    """
+    Propagates chapter metadata to chunks that lost it during splitting.
+    Since chunks maintain page numbers, we propagate chapter info forward
+    within the same page and across consecutive pages.
+    Only propagates valid chapter numbers (1-20).
+    """
+    MAX_REASONABLE_CHAPTER = 20
+    
+    def is_valid_chapter(chap):
+        """Check if chapter number is valid"""
+        return isinstance(chap, int) and 1 <= chap <= MAX_REASONABLE_CHAPTER
+    
+    current_chapter = None
+    current_section = None
+    
+    # Sort chunks by page number to maintain document order
+    # Chunks with same page are already in order from splitting
+    sorted_chunks = sorted(enumerate(chunks), key=lambda x: x[1].metadata.get("page", 0))
+    
+    for original_idx, chunk in sorted_chunks:
+        # If this chunk has valid chapter info, update current
+        chunk_chap = chunk.metadata.get("chapter")
+        if is_valid_chapter(chunk_chap):
+            current_chapter = chunk_chap
+            current_section = chunk.metadata.get("section")
+        # If this chunk doesn't have chapter info but we have a valid current chapter, propagate it
+        elif current_chapter is not None and is_valid_chapter(current_chapter):
+            chunk.metadata["chapter"] = current_chapter
+            if current_section is not None:
+                chunk.metadata["section"] = current_section
+    
+    # Return chunks in original order
+    return [chunk for _, chunk in sorted(sorted_chunks, key=lambda x: x[0])]
 
 def run_ingestion():
     # Check if PDF file exists
@@ -120,8 +190,15 @@ def run_ingestion():
     print("Enriching metadata...")
     chunks = [enrich_metadata(chunk) for chunk in chunks]
     
+    # 4. Propagate chapter metadata to chunks that lost it during splitting
+    print("Propagating chapter metadata...")
+    chunks = propagate_chapter_metadata(chunks)
+    
     print(f"Generated {len(chunks)} chunks.")
     print(f"Sample Metadata: {chunks[10].metadata}")
+    # Show statistics about chapter coverage
+    chunks_with_chapter = sum(1 for c in chunks if "chapter" in c.metadata and c.metadata["chapter"] != -1)
+    print(f"Chunks with chapter metadata: {chunks_with_chapter}/{len(chunks)} ({chunks_with_chapter/len(chunks)*100:.1f}%)")
 
     # 4. Indexing (Vector Store)
     print("Indexing to ChromaDB (this may take a while)...")
